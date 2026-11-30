@@ -1,11 +1,6 @@
 ;
 ; lines.asm - index_lines, a file buffer to a list of lines. Callable from C.
 ;
-; This is your starting point: it assembles and links as-is, so the build
-; works before you write any code. Right now it returns 0 lines, which makes
-; rengrep print nothing. Your job is to replace that with the index
-; described below.
-;
 ; The contract, from driver.c:
 ;
 ;       int max                     [ebp+20]
@@ -47,26 +42,42 @@ segment .text
 
 _index_lines:
         enter   0,0
-        pusha
+        push    ebx
+        push    esi
+        push    edi
 
-        ;
-        ; TODO: build the index.
-        ;
-        ; Walk buf looking for newline bytes (0x0A). Each newline closes
-        ; the line that ended before it. The tricky cases:
-        ;
-        ;   * If the file does not end with a newline, the bytes after the
-        ;     last newline still form a line. The last entry has no
-        ;     newline and must still be indexed.
-        ;   * An empty file produces zero lines, not one empty line.
-        ;
-        ; Watch the max capacity too. out holds max entries. A file of len
-        ; bytes has at most len lines, when every byte is a newline, so the
-        ; caller's max is always big enough. The routine must still stop
-        ; writing at max.
-        ;
+        xor     eax, eax                ; number of entries written
+        cmp     dword [ebp+20], 0
+        jle     .done
 
-        popa
-        mov     eax, 0
+        mov     esi, [ebp+8]            ; input buffer
+        mov     edi, [ebp+16]           ; output array
+        xor     edx, edx                ; next unread byte offset
+
+.next_line:
+        cmp     edx, [ebp+12]
+        jge     .done
+        mov     ebx, edx                ; start of this line
+        xor     ecx, ecx                ; length excluding LF
+
+.scan:
+        inc     edx
+        cmp     byte [esi+edx-1], 0x0A
+        je      .store_line
+        inc     ecx
+        cmp     edx, [ebp+12]
+        jl      .scan
+
+.store_line:
+        mov     [edi+eax*8], ebx        ; struct line.offset
+        mov     [edi+eax*8+4], ecx      ; struct line.length
+        inc     eax
+        cmp     eax, [ebp+20]
+        jl      .next_line
+
+.done:
+        pop     edi
+        pop     esi
+        pop     ebx
         leave
         ret
