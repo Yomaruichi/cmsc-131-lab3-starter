@@ -1,0 +1,15 @@
+cat
+cat.
+.cat
+(cat)
+_cat
+cat_
+2cat
+cat2
+cat-dog
+concat cat
+a.b
+...
+e
+he e
+tab	cat
