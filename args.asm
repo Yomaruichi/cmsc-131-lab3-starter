@@ -2,11 +2,6 @@
 ; args.asm - parse_args, the command line to a flag set, a pattern, and a
 ; file name. Callable from C.
 ;
-; This is your starting point: it assembles and links as-is, so the build
-; works before you write any code. Right now it returns -1, which makes
-; rengrep print its usage line for every command. Nothing else runs until
-; this routine works, so write it first. It is the shortest of the four.
-;
 ; The contract, from driver.c:
 ;
 ;       struct args *out            [ebp+16]
@@ -48,36 +43,95 @@
   section .note.GNU-stack noalloc noexec nowrite progbits
 %endif
 
+segment .data
+; The flag characters in bit order: index 0 is FLAG_N = 1, index 4 is
+; FLAG_W = 16. A flag's bit is 1 shifted left by its index here.
+flag_table      db      "ncviw"
+FLAG_COUNT      equ     $ - flag_table
+
 segment .text
         global  _parse_args
 
 _parse_args:
-        enter   0,0
-        pusha
+        enter   4,0                     ; [ebp-4] holds the return value
+        pusha                           ;   because popa restores eax
+        cld                             ; scasb walks forward
 
-        ;
-        ; TODO: parse.
-        ;
-        ; The steps the manual describes:
-        ;
-        ;   clear out->flags, out->pattern, out->path
-        ;   for each token in argv[1..argc-1]:
-        ;       if the token is a flag group:
-        ;           for each byte after the dash:
-        ;               find it in the table with repne scasb
-        ;               not found: return the byte
-        ;               set the bit for its index
-        ;       else if out->pattern is empty: out->pattern = token
-        ;       else if out->path is empty:    out->path = token
-        ;       else: return -1
-        ;   return -1 if the pattern or the path is still empty
-        ;   return 0
-        ;
-        ; After repne scasb finds a byte, ecx has been decremented once for
-        ; the hit as well. Work the index out from that before you shift.
-        ;
+        mov     ebx, [ebp+16]           ; ebx = out
+        mov     dword [ebx], 0          ; out->flags = 0
+        mov     dword [ebx+4], 0        ; out->pattern = NULL
+        mov     dword [ebx+8], 0        ; out->path = NULL
 
+        mov     edx, 1                  ; edx = token index, skip argv[0]
+
+next_token:
+        cmp     edx, [ebp+8]            ; signed: argc is a full int
+        jge     tokens_done
+        mov     eax, [ebp+12]           ; eax = argv
+        mov     esi, [eax+edx*4]        ; esi = argv[edx]
+
+        ; A flag group is '-' followed by something. "-" alone is a
+        ; positional, so the second byte decides.
+        cmp     byte [esi], '-'
+        jne     positional
+        cmp     byte [esi+1], 0
+        je      positional
+        inc     esi                     ; step past the dash
+
+next_flag:
+        movzx   eax, byte [esi]         ; zero-extend: 0xFF returns 255
+        test    eax, eax
+        jz      token_done              ; end of the group
+
+        mov     edi, flag_table
+        mov     ecx, FLAG_COUNT
+        repne   scasb                   ; look for al in the table
+        jne     unknown_flag            ; ran out of table, no hit
+
+        ; scasb decremented ecx once per byte it looked at, the hit
+        ; included, so index = FLAG_COUNT - 1 - ecx.
+        mov     eax, FLAG_COUNT - 1
+        sub     eax, ecx
+        mov     ecx, eax                ; shl takes its count in cl
+        mov     eax, 1
+        shl     eax, cl                 ; eax = 1 << index
+        or      [ebx], eax              ; repeats just set the bit again
+
+        inc     esi
+        jmp     next_flag
+
+unknown_flag:
+        mov     [ebp-4], eax            ; scasb leaves eax alone
+        jmp     finish
+
+positional:
+        cmp     dword [ebx+4], 0
+        jne     try_path
+        mov     [ebx+4], esi            ; first positional is the pattern
+        jmp     token_done
+try_path:
+        cmp     dword [ebx+8], 0
+        jne     too_many
+        mov     [ebx+8], esi            ; second positional is the file
+        jmp     token_done
+too_many:
+        mov     dword [ebp-4], -1       ; a third positional
+        jmp     finish
+
+token_done:
+        inc     edx
+        jmp     next_token
+
+tokens_done:
+        mov     dword [ebp-4], -1       ; missing pattern or file
+        cmp     dword [ebx+4], 0
+        je      finish
+        cmp     dword [ebx+8], 0
+        je      finish
+        mov     dword [ebp-4], 0
+
+finish:
         popa
-        mov     eax, -1
+        mov     eax, [ebp-4]
         leave
         ret
