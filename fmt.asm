@@ -1,11 +1,6 @@
 ;
 ; fmt.asm - int_to_dec, integer to decimal text. Callable from C.
 ;
-; This is your starting point: it assembles and links as-is, so the build
-; works before you write any code. Right now it writes nothing and returns
-; 0, which makes line numbers print empty. Your job is to replace that with
-; the conversion described below.
-;
 ; The contract, from driver.c:
 ;
 ;       char *out                   [ebp+12]
@@ -60,18 +55,35 @@ segment .text
         global  _int_to_dec
 
 _int_to_dec:
-        enter   0,0
-        pusha
+        enter   4,0                     ; [ebp-4] holds the byte count
+        pusha                           ;   because popa restores eax
 
-        ;
-        ; TODO: convert.
-        ;
-        ; The loop above is the manual's. Your job is to make it write
-        ; into out (which is [ebp+12]) and return the digit count in eax.
-        ; The pop loop writes one byte per digit to out[0..count-1].
-        ;
+        mov     eax, [ebp+8]            ; eax = n, the dividend
+        mov     edi, [ebp+12]           ; edi = out
+        mov     ebx, 10
+        xor     ecx, ecx                ; digit count
+
+        ; Bottom-tested, so n == 0 still goes around once and pushes '0'.
+digit_loop:
+        mov     edx, 0                  ; div uses edx:eax, clear edx first
+        div     ebx                     ; eax = quotient, edx = remainder
+        add     dl, '0'                 ; remainder to ASCII
+        push    edx                     ; lowest digit goes on first
+        inc     ecx
+        cmp     eax, 0
+        jne     digit_loop
+
+        mov     [ebp-4], ecx            ; that many bytes get written
+
+        ; The last digit pushed is the highest one, so popping writes
+        ; the number in reading order. No terminator.
+pop_loop:
+        pop     eax
+        mov     [edi], al
+        inc     edi
+        loop    pop_loop                ; ecx is the digit count, at least 1
 
         popa
-        mov     eax, 0
+        mov     eax, [ebp-4]
         leave
         ret
