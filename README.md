@@ -75,22 +75,14 @@ needs. Leave the rest of this file as it is.
 
 ## Design Notes
 
+Complete this section before the Week 1 progress report. The syllabus asks
+for problem analysis, a solution architecture, and an estimated timeline.
+Keep each part short. Update it when the plan changes.
+
 ### Problem analysis
 
-`rengrep` finds a literal pattern in each line of a file. The test oracle is
-`LC_ALL=C grep -F` with the same flags, pattern, and file. The test script
-compares the output bytes after accounting for Windows line endings.
-
-| Flag | Effect |
-|---|---|
-| `-n` | Prefix each selected line with its 1-based line number and a colon. |
-| `-c` | Print the count of selected lines. This takes precedence over `-n`. |
-| `-v` | Select lines that fail the match. |
-| `-i` | Compare ASCII letters without regard to case. |
-| `-w` | Require non-word bytes or line edges on both sides of the match. Word bytes are ASCII letters, digits, and `_`. |
-
-For example, the pattern `cat` matches `concatenate` in an ordinary
-search. With `-w`, it matches `the cat sat` and skips `concatenate`.
+The five flags and what each one does. What the oracle is, and what
+agreement with it means for a line that matches inside a longer word.
 
 ### Solution architecture
 
@@ -111,7 +103,8 @@ flag before scanning forward with string instructions.
 
 ### Timeline
 
-Estimated milestones for implementation, verification, and defense.
+One line per week. Name the subsystem each week finishes and the member
+who owns it.
 
 | Week | Goal | Owner |
 |---|---|---|
@@ -122,6 +115,10 @@ Estimated milestones for implementation, verification, and defense.
 
 ## Subsystem Ownership
 
+Complete this section before the Week 1 progress report. The manual lists
+the three subsystems. Each member owns one. In a group of four, two members
+share one. The commit history must agree with this table.
+
 | Subsystem | Owner |
 |---|---|
 | Buffering and lines (`lines.asm`) and README notes | Moser |
@@ -130,20 +127,15 @@ Estimated milestones for implementation, verification, and defense.
 
 ## Quirks and Issues
 
+Complete this section before the Week 3 progress report. The syllabus asks
+for documentation of quirks and issues with the complete implementation.
+One entry per item. State what happens, what causes it, and what the group
+did about it.
+
 ### Known issues
 
 - In the reviewer's local merge with [PR #2](https://github.com/Yomaruichi/cmsc-131-lab3-starter/pull/2), the contract checks passed for `index_lines`, `parse_args`, and `int_to_dec`. Only `line_matches` checks failed in that build. Rerun the suite after integrating JD's matcher.
 
 ### Quirks
 
-- An empty file yields zero entries. A newline on its own yields a
-  zero-length line, and a final newline closes the current line without
-  creating another one. The scan can start a line only while bytes remain.
-- A final line without LF gets an entry for its remaining bytes. The C
-  driver adds an output newline when printing that line, matching the
-  oracle's output for an unterminated input line.
-- `max` caps the number of output entries. A capacity of zero returns
-  immediately. When the last slot is filled, scanning stops at that line.
-- With `-cv` and an empty pattern, the supplied driver exits before printing
-  the count to match `grep`'s empty output. Adding `-w` uses the ordinary
-  count path.
+- 
