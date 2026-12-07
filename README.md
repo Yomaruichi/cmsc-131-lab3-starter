@@ -86,9 +86,20 @@ agreement with it means for a line that matches inside a longer word.
 
 ### Solution architecture
 
-How the four routines split the work. How the line index is built from
-one buffer, how the flag table dispatches, and which registers each
-routine uses.
+The C driver calls `parse_args`, reads the file into one buffer, then calls
+`index_lines`. It passes each line's buffer slice to `line_matches`, applies
+`-v` when requested, and uses `int_to_dec` for line numbers and counts.
+
+| Routine | Work and registers |
+|---|---|
+| `parse_args` | The parser looks up each grouped flag byte in `ncviw` with `repne scasb`. `AL` holds the byte, `EDI` scans the table, and `4 - ECX` gives the index on a hit. That index selects the flag bit. `EAX` returns the status. |
+| `index_lines` | `ESI` and `EDI` hold the input and output bases. `EDX` advances through the file, `EBX` saves the current line start, and `ECX` counts its bytes up to LF or end of input. Each entry stores the offset and length as two 32-bit integers. `EAX` counts the entries and the scan stops at `max`. |
+| `line_matches` | The planned matcher shares one candidate loop from 0 through `linelen - patlen` using a signed bound. On the exact path, `ESI` and `EDI` point at the line and pattern bytes, and `ECX` counts bytes for `repe cmpsb`. The folding path compares folded bytes in registers. `EAX` returns the match result. |
+| `int_to_dec` | The formatter divides the value in `EAX` by 10 in `EBX` and pushes each remainder from `EDX` as an ASCII digit. `ECX` counts the digits, `EDI` points to the output, and `EAX` returns the count. |
+
+All four routines follow 32-bit cdecl, preserving `EBX`, `ESI`, `EDI`, and
+`EBP` and restoring the stack. The parser and matcher clear the direction
+flag before scanning forward with string instructions.
 
 ### Timeline
 
@@ -97,10 +108,10 @@ who owns it.
 
 | Week | Goal | Owner |
 |---|---|---|
-| 1 | | |
-| 2 | | |
-| 3 | | |
-| 4 | Defense | |
+| 1 | Finish line indexing and the README design notes. Implement flag parsing. | Moser and Ralph |
+| 2 | Finish matching, including case folding, word boundaries, and empty patterns. | JD |
+| 3 | Finish decimal formatting, run the full grep comparison and contract checks, and update Quirks and Issues. | Ralph for formatting, all members for checks, Moser for the README |
+| 4 | Defense. Each member explains the matching loop and its signed bound. | All members |
 
 ## Subsystem Ownership
 
@@ -110,9 +121,9 @@ share one. The commit history must agree with this table.
 
 | Subsystem | Owner |
 |---|---|
-| Buffering and lines (`lines.asm`) | |
-| Matching (`match.asm`) | |
-| Formatting and flags (`fmt.asm`, `args.asm`, the tests you add) | |
+| Buffering and lines (`lines.asm`) and README notes | Moser |
+| Matching (`match.asm`) | JD |
+| Formatting and flags (`fmt.asm`, `args.asm`, and extra tests) | Ralph |
 
 ## Quirks and Issues
 
@@ -123,7 +134,7 @@ did about it.
 
 ### Known issues
 
-- 
+- In the reviewer's local merge with [PR #2](https://github.com/Yomaruichi/cmsc-131-lab3-starter/pull/2), the contract checks passed for `index_lines`, `parse_args`, and `int_to_dec`. Only `line_matches` checks failed in that build. Rerun the suite after integrating JD's matcher.
 
 ### Quirks
 
