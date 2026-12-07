@@ -2,10 +2,8 @@
 ; match.asm - line_matches, substring search with case folding and word
 ; boundaries. Callable from C.
 ;
-; This is your starting point: it assembles and links as-is, so the build
-; works before you write any code. Right now it always returns 0 (no
-; match), which makes rengrep print nothing. Your job is to replace that
-; with the search described below.
+; Implements exact and ASCII case-insensitive substring search, with
+; optional whole-word boundaries.
 ;
 ; The contract, from driver.c:
 ;
@@ -65,25 +63,184 @@ segment .text
 
 _line_matches:
         enter   0,0
-        pusha
 
-        ;
-        ; TODO: search.
-        ;
-        ; The loop the manual describes:
-        ;
-        ;   for start = 0 to linelen - patlen:
-        ;       compare patlen bytes at line+start against pat
-        ;       if equal: check word boundaries if whole
-        ;                 return 1 if they pass
-        ;   return 0
-        ;
-        ; The fast path (fold == 0) uses repe cmpsb. The folding path
-        ; compares a byte at a time, folding both sides in a register.
-        ; Both need cld first.
-        ;
+        push    ebx
+        push    esi
+        push    edi
+        cld
 
-        popa
-        mov     eax, 0
+        ; EDX holds the last start that leaves room for the entire pattern.
+        mov     edx, [ebp+12]
+        sub     edx, [ebp+20]
+        xor     ebx, ebx               ; candidate start offset
+
+.next_candidate:
+        ; A signed bound also rejects a pattern longer than the line.
+        cmp     ebx, edx
+        jg      .not_found
+
+        ; CMPSB advances both pointers, so reset them for each candidate.
+        mov     esi, [ebp+8]
+        add     esi, ebx
+        mov     edi, [ebp+16]
+        mov     ecx, [ebp+20]
+
+        cmp     dword [ebp+24], 0
+
+        jne     .fold_candidate
+
+        ; With zero bytes, REPE does nothing. Set ZF for the empty match.
+        test    ecx, ecx
+        repe    cmpsb
+        je      .check_boundaries
+
+        jmp     .advance_candidate
+
+.fold_candidate:
+        ; An empty pattern matches without reading either buffer.
+        test    ecx, ecx
+
+        jz      .check_boundaries
+
+.fold_compare:
+        mov     al, [esi]
+
+        mov     ah, [edi]
+
+        ; Fold only ASCII uppercase letters, keeping source bytes intact.
+        cmp     al, 'A'
+
+        jb      .line_folded
+
+        cmp     al, 'Z'
+
+        ja      .line_folded
+
+        add     al, 32
+
+.line_folded:
+        cmp     ah, 'A'
+
+        jb      .pattern_folded
+
+        cmp     ah, 'Z'
+
+        ja      .pattern_folded
+
+        add     ah, 32
+
+.pattern_folded:
+        cmp     al, ah
+
+        jne     .advance_candidate
+
+        inc     esi
+
+        inc     edi
+
+        dec     ecx
+
+        jnz     .fold_compare
+
+        jmp     .check_boundaries
+
+.check_boundaries:
+        cmp     dword [ebp+28], 0
+
+        je      .found
+
+        ; Rebuild the line base: either comparison path advanced ESI.
+        mov     esi, [ebp+8]
+
+        ; At offset zero, the left boundary is absent and therefore valid.
+        test    ebx, ebx
+
+        jz      .check_right_boundary
+
+        mov     al, [esi+ebx-1]
+
+        call    .is_word
+
+        test    eax, eax
+
+        jnz     .advance_candidate
+
+.check_right_boundary:
+        mov     ecx, ebx
+
+        add     ecx, [ebp+20]          ; offset immediately after the match
+
+        ; At linelen, the right boundary is absent. Do not read past it.
+        cmp     ecx, [ebp+12]
+
+        je      .found
+
+        mov     al, [esi+ecx]
+
+        call    .is_word
+
+        test    eax, eax
+
+        jnz     .advance_candidate
+
+        jmp     .found
+
+.advance_candidate:
+        inc     ebx
+        jmp     .next_candidate
+
+.found:
+        mov     eax, 1
+        jmp     .done
+
+.not_found:
+        xor     eax, eax
+
+.done:
+        pop     edi
+        pop     esi
+        pop     ebx
+
         leave
+        ret
+
+; Classify the byte in AL. Return 1 for ASCII letters, digits, or '_',
+; otherwise 0. Only EAX and flags change; the search state stays intact.
+.is_word:
+        cmp     al, '_'
+
+        je      .word_byte
+
+        cmp     al, '0'
+
+        jb      .non_word_byte
+
+        cmp     al, '9'
+
+        jbe     .word_byte
+
+        cmp     al, 'A'
+
+        jb      .non_word_byte
+
+        cmp     al, 'Z'
+
+        jbe     .word_byte
+
+        cmp     al, 'a'
+
+        jb      .non_word_byte
+
+        cmp     al, 'z'
+
+        jbe     .word_byte
+
+.non_word_byte:
+        xor     eax, eax
+
+        ret
+
+.word_byte:
+        mov     eax, 1
+
         ret
