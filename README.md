@@ -84,6 +84,21 @@ Keep each part short. Update it when the plan changes.
 The five flags and what each one does. What the oracle is, and what
 agreement with it means for a line that matches inside a longer word.
 
+`rengrep` finds a literal pattern in each line of a file. The test oracle is
+`LC_ALL=C grep -F` with the same flags, pattern, and file. The test script
+compares the output bytes after accounting for Windows line endings.
+
+| Flag | Effect |
+|---|---|
+| `-n` | Prefix each selected line with its 1-based line number and a colon. |
+| `-c` | Print the count of selected lines. This takes precedence over `-n`. |
+| `-v` | Select lines that fail the match. |
+| `-i` | Compare ASCII letters without regard to case. |
+| `-w` | Require non-word bytes or line edges on both sides of the match. Word bytes are ASCII letters, digits, and `_`. |
+
+For example, the pattern `cat` matches `concatenate` in an ordinary
+search. With `-w`, it matches `the cat sat` and skips `concatenate`.
+
 ### Solution architecture
 
 The C driver calls `parse_args`, reads the file into one buffer, then calls
@@ -94,7 +109,7 @@ The C driver calls `parse_args`, reads the file into one buffer, then calls
 |---|---|
 | `parse_args` | The parser looks up each grouped flag byte in `ncviw` with `repne scasb`. `AL` holds the byte, `EDI` scans the table, and `4 - ECX` gives the index on a hit. That index selects the flag bit. `EAX` returns the status. |
 | `index_lines` | `ESI` and `EDI` hold the input and output bases. `EDX` advances through the file, `EBX` saves the current line start, and `ECX` counts its bytes up to LF or end of input. Each entry stores the offset and length as two 32-bit integers. `EAX` counts the entries and the scan stops at `max`. |
-| `line_matches` | The planned matcher shares one candidate loop from 0 through `linelen - patlen` using a signed bound. On the exact path, `ESI` and `EDI` point at the line and pattern bytes, and `ECX` counts bytes for `repe cmpsb`. The folding path compares folded bytes in registers. `EAX` returns the match result. |
+| `line_matches` | The matcher shares one candidate loop from 0 through `linelen - patlen` using a signed bound. On the exact path, `ESI` and `EDI` point at the line and pattern bytes, and `ECX` counts bytes for `repe cmpsb`. The folding path compares folded bytes in registers. `EAX` returns the match result. |
 | `int_to_dec` | The formatter divides the value in `EAX` by 10 in `EBX` and pushes each remainder from `EDX` as an ASCII digit. `ECX` counts the digits, `EDI` points to the output, and `EAX` returns the count. |
 
 All four routines follow 32-bit cdecl, preserving `EBX`, `ESI`, `EDI`, and
@@ -105,6 +120,8 @@ flag before scanning forward with string instructions.
 
 One line per week. Name the subsystem each week finishes and the member
 who owns it.
+
+Estimated milestones for implementation, verification, and defense.
 
 | Week | Goal | Owner |
 |---|---|---|
@@ -134,8 +151,32 @@ did about it.
 
 ### Known issues
 
-- In the reviewer's local merge with [PR #2](https://github.com/Yomaruichi/cmsc-131-lab3-starter/pull/2), the contract checks passed for `index_lines`, `parse_args`, and `int_to_dec`. Only `line_matches` checks failed in that build. Rerun the suite after integrating JD's matcher.
+- None open. After merging all three subsystems, `make check` passes the
+  contract checks and all 2017 grep comparisons on Windows with GNU grep 3.0
+  and in GitHub Actions.
+- The group added `tests/boundaries.txt`, `tests/blanklines.txt`, and
+  `tests/casefold.txt`. Nine files instead of six raise the gate from 1344
+  comparisons to 2016, plus the contract pass. Reading a First Run above
+  still says 1345 because that part is the starter's text.
 
 ### Quirks
 
-- 
+- An empty file yields zero entries. A newline on its own yields a
+  zero-length line, and a final newline closes the current line without
+  creating another one. The scan can start a line only while bytes remain.
+- A final line without LF gets an entry for its remaining bytes. The C
+  driver adds an output newline when printing that line, matching the
+  oracle's output for an unterminated input line.
+- `max` caps the number of output entries. A capacity of zero returns
+  immediately. When the last slot is filled, scanning stops at that line.
+- With `-cv` and an empty pattern, the supplied driver exits before printing
+  the count to match `grep`'s empty output. Adding `-w` uses the ordinary
+  count path.
+- With `-w`, an empty pattern matches only at a position that has a
+  non-word byte or a line edge on both sides. Empty lines, space-only lines,
+  and a line such as `a  b` match. A line such as `the end` does not, since
+  every position touches a letter. The matcher gets this from the same
+  boundary check it uses for other patterns, and `grep` agrees.
+- On Windows, `rengrep.exe` writes `\r\n` while `grep` writes `\n`. The test
+  script drops a CR before each newline before comparing, so the outputs
+  still agree. The group left the driver alone, since it is a provided file.
